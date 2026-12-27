@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ESP-IDF 프로젝트 설정: 직접 하기와 Claude Code 비교</title>
+<style>
+:root{--bg:#f3f3f0;--card:#fcfcfb;--ink:#0b0b0b;--sub:#52514e;--line:#d5d4cd;--blue:#2369bd;--green:#0a7d0a;--red:#c62f2f;--code:#e8e7e0}
+@media(prefers-color-scheme:dark){:root{--bg:#0d0d0d;--card:#1a1a19;--ink:#fff;--sub:#c3c2b7;--line:#42423e;--blue:#5a9fee;--green:#3cb83c;--red:#f07070;--code:#2a2a28}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 system-ui,"Malgun Gothic",sans-serif;word-break:keep-all;overflow-wrap:break-word}
+main{max-width:920px;margin:auto;padding:32px 20px 64px}
+h1{font-size:28px;line-height:1.35;margin:0 0 8px}h2{font-size:22px;margin:52px 0 8px}h3{font-size:17px;margin:28px 0 4px}
+p{margin:8px 0}a{color:var(--blue)}.sub{color:var(--sub);font-size:14px}
+nav{display:flex;flex-wrap:wrap;gap:4px 18px;margin:20px 0}
+code{font:14px Consolas,"Malgun Gothic",monospace;background:var(--code);border-radius:4px;padding:1px 5px}
+pre{background:var(--code);border-radius:8px;padding:14px;overflow-x:auto;margin:8px 0}pre code{padding:0;background:none;line-height:1.55}
+.tw{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:600px;margin:12px 0;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--line)}th{color:var(--sub);font-weight:600}
+.k{font-weight:700;white-space:nowrap}.auto{color:var(--green)}.ask{color:var(--blue)}.me{color:var(--red)}
+.fig{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:16px 0;overflow-x:auto}
+svg{display:block;width:100%;min-width:680px}svg text{font:14px system-ui,"Malgun Gothic",sans-serif;fill:var(--ink)}svg .s{font-size:12px;fill:var(--sub)}
+.box{fill:var(--bg);stroke:var(--sub)}.w{stroke:var(--sub);stroke-width:2;fill:none}
+li{margin:4px 0}
+</style>
+</head>
+<body><main>
+<h1>ESP-IDF 프로젝트 설정:<br>직접 하기와 Claude Code 비교</h1>
+<p>새 프로젝트를 만들어 보드에서 실행하기까지, 직접 할 일과 Claude Code에 맡길 수 있는 일을 정리했습니다. <code>GasSensor</code>는 Claude Code가, <code>OLED</code>는 직접 만든 프로젝트입니다.</p>
+<p><b>핵심:</b> Claude Code는 <b>코드 작성부터 빌드까지</b> 끝낼 수 있습니다. <b>VS Code 화면에서 고르는 일</b>과 <b>케이블, 배선, 눈으로 확인하는 일</b>은 직접 해야 합니다.</p>
+<nav><a href="#cmp">1. 한눈에 비교</a><a href="#why">2. 왜 차이가 나나</a><a href="#manual">3. 직접 설정하기</a><a href="#claude">4. Claude에 요청하기</a><a href="#files">5. 설정이 저장되는 곳</a><a href="#fix">6. 문제 해결</a></nav>
+
+<h2 id="cmp">1. 한눈에 비교</h2>
+<p><span class="k auto">● 기본</span> 개발을 요청하면 함께 함 &nbsp; <span class="k ask">◐ 따로 요청</span> 말해야 함 &nbsp; <span class="k me">○ 직접</span> 사람이 해야 함</p>
+<div class="tw"><table>
+<tr><th>단계</th><th>직접 할 때</th><th>Claude Code</th><th>설명</th></tr>
+<tr><td>폴더와 파일 만들기</td><td>파일 4개 작성</td><td class="k auto">● 기본</td><td>기능에 필요한 <code>.c</code>, <code>.h</code>도 만들고 <code>SRCS</code>에 추가합니다.</td></tr>
+<tr><td>칩 지정 (<code>esp32s3</code>)</td><td>상태 표시줄에서 선택</td><td class="k auto">● 기본</td><td><code>sdkconfig.defaults</code>에 적어 두면 <code>idf.py build</code>가 읽습니다.</td></tr>
+<tr><td>빌드</td><td>렌치 아이콘</td><td class="k auto">● 기본</td><td>오류가 나면 고치고 다시 빌드합니다.</td></tr>
+<tr><td>작업 영역에 폴더 추가</td><td>Add Folder to Workspace</td><td class="k ask">◐ 따로 요청</td><td><code>.code-workspace</code> 파일을 고치면 됩니다.</td></tr>
+<tr><td>VS Code용 포트 (<code>COM5</code>)</td><td>플러그 아이콘</td><td class="k ask">◐ 따로 요청</td><td><code>.vscode/settings.json</code>에 적으면 됩니다.</td></tr>
+<tr><td>편집기의 빨간 줄 없애기</td><td>Add VS Code Configuration Folder</td><td class="k ask">◐ 따로 요청</td><td><code>c_cpp_properties.json</code>을 만들면 됩니다.</td></tr>
+<tr><td>플래시</td><td>번개 아이콘</td><td class="k ask">◐ 따로 요청</td><td>보드의 프로그램을 덮어쓰므로 요청받았을 때만 합니다.</td></tr>
+<tr><td>로그 읽기</td><td>모니터 아이콘</td><td class="k ask">◐ 따로 요청</td><td>정해진 시간만 읽을 수 있습니다. 계속 보려면 직접 모니터를 켭니다.</td></tr>
+<tr><td>작업할 프로젝트 선택</td><td>Pick a Workspace Folder</td><td class="k me">○ 직접</td><td>VS Code 화면에서 고르는 값입니다.</td></tr>
+<tr><td>창 새로고침</td><td>Reload Window</td><td class="k me">○ 직접</td><td></td></tr>
+<tr><td>WiFi 비밀번호</td><td>menuconfig에 입력</td><td class="k me">○ 직접</td><td>집 WiFi 비밀번호는 대화창에 적지 않습니다.</td></tr>
+<tr><td>케이블, 배선, LED와 휴대폰 확인</td><td>직접</td><td class="k me">○ 직접</td><td>사진이나 결과를 알려 주면 해석은 할 수 있습니다.</td></tr>
+</table></div>
+<p class="sub">확인 범위: "기본" 세 항목은 GasSensor에서 실제로 했습니다. "따로 요청" 항목은 파일 수정이나 명령으로 가능한 일이지만, 이번에는 모두 직접 했습니다. 플래시는 Claude가 한 번 시작했다가 중단했습니다.</p>
+
+<h2 id="why">2. 왜 차이가 나나</h2>
+<p>VS Code 버튼과 Claude Code는 <b>서로 다른 길로 같은 도구</b>(<code>idf.py</code>와 ESP-IDF)를 씁니다. 그래서 빌드 결과는 같지만, Claude가 빌드했다고 VS Code의 포트나 프로젝트 선택까지 바뀌지는 않습니다.</p>
+<div class="fig"><svg viewBox="0 0 800 250" role="img" aria-label="VS Code 버튼과 Claude Code가 각각 ESP-IDF 도구를 거쳐 프로젝트 파일을 빌드하고 보드로 보내는 구조">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--sub)"/></marker></defs>
+<rect class="box" x="15" y="25" width="150" height="62" rx="8"/><text x="90" y="52" text-anchor="middle">VS Code 버튼</text><text class="s" x="90" y="72" text-anchor="middle">사람이 클릭</text>
+<rect class="box" x="230" y="25" width="170" height="62" rx="8"/><text x="315" y="52" text-anchor="middle">.vscode, 선택한 폴더</text><text class="s" x="315" y="72" text-anchor="middle">COM5, UART, OLED</text>
+<rect class="box" x="15" y="160" width="150" height="62" rx="8"/><text x="90" y="187" text-anchor="middle">Claude Code</text><text class="s" x="90" y="207" text-anchor="middle">명령 실행</text>
+<rect class="box" x="230" y="160" width="170" height="62" rx="8"/><text x="315" y="187" text-anchor="middle">명령에 직접 적음</text><text class="s" x="315" y="207" text-anchor="middle">-C 폴더 -p COM5</text>
+<rect x="475" y="88" width="150" height="70" rx="8" fill="var(--card)" stroke="var(--blue)" stroke-width="2.5"/><text x="550" y="118" text-anchor="middle">ESP-IDF 도구</text><text class="s" x="550" y="138" text-anchor="middle">같은 코드, sdkconfig</text>
+<rect class="box" x="690" y="92" width="95" height="62" rx="8"/><text x="737" y="119" text-anchor="middle">ESP32</text><text class="s" x="737" y="139" text-anchor="middle">보드</text>
+<path class="w" d="M165 56H228" marker-end="url(#a)"/><path class="w" d="M165 191H228" marker-end="url(#a)"/><path class="w" d="M400 56L473 105" marker-end="url(#a)"/><path class="w" d="M400 191L473 142" marker-end="url(#a)"/><path class="w" d="M625 123H688" marker-end="url(#a)"/>
+</svg></div>
+<h3>실제로 남은 차이</h3>
+<div class="tw"><table>
+<tr><th></th><th>GasSensor (Claude Code)</th><th>OLED (직접)</th></tr>
+<tr><td>처음 만든 것</td><td>코드, <code>sdkconfig.defaults</code>, 빌드 결과, 설명서</td><td>파일 4개</td></tr>
+<tr><td><code>sdkconfig</code></td><td>Claude의 첫 빌드 때 생성</td><td>VS Code에서 칩을 고를 때 생성</td></tr>
+<tr><td><code>.vscode</code> 설정</td><td>Claude는 만들지 않음. 나중에 VS Code에서 COM5, UART 지정</td><td>VS Code에서 지정</td></tr>
+<tr><td><code>c_cpp_properties.json</code></td><td>아직 없음. 빨간 줄이 보이면 추가</td><td>메뉴로 추가함</td></tr>
+</table></div>
+
+<h2 id="manual">3. 직접 설정하기</h2>
+<p>메뉴 이름은 ESP-IDF 확장 2.3.0 기준입니다. <code>F1</code>을 누르고 이름을 입력해 찾습니다.</p>
+<h3>새 프로젝트마다 한 번</h3>
+<ol>
+<li><b>파일 4개 만들기.</b> 내용은 아래에 있습니다.</li>
+<li><b>작업 영역에 추가.</b> File → Add Folder to Workspace...</li>
+<li><b>프로젝트 선택.</b> <code>ESP-IDF: Pick a Workspace Folder</code><br>확인: 상태 표시줄의 폴더 아이콘에 마우스를 올려 경로를 봅니다.</li>
+<li><b>포트.</b> 상태 표시줄의 플러그 아이콘 → <code>COM5</code>, 별 아이콘 → <code>UART</code></li>
+<li><b>칩.</b> 상태 표시줄의 칩 아이콘 → <code>esp32s3</code><br>처음 한 번만 합니다. 이미 쓰던 프로젝트에서 다시 하면 <code>sdkconfig</code>가 새로 만들어져 바꿔 둔 설정이 사라집니다.</li>
+<li><b>빌드.</b> 렌치 아이콘</li>
+<li><b>편집기 설정.</b> <code>ESP-IDF: Add VS Code Configuration Folder</code><br>코드 아래의 빨간 줄이 없어집니다.</li>
+</ol>
+<pre><code>OLED/
+├─ CMakeLists.txt         프로젝트 이름, ESP-IDF 연결
+├─ sdkconfig.defaults     보드 설정 (칩, Flash, PSRAM)
+└─ main/
+   ├─ CMakeLists.txt      빌드할 .c 파일 목록
+   └─ main.c              프로그램</code></pre>
+<p><code>CMakeLists.txt</code></p>
+<pre><code>cmake_minimum_required(VERSION 3.22)
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+project(oled)</code></pre>
+<p><code>sdkconfig.defaults</code> (이 보드는 항상 같은 내용)</p>
+<pre><code>CONFIG_IDF_TARGET="esp32s3"
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y</code></pre>
+<p><code>main/CMakeLists.txt</code> (새 <code>.c</code> 파일은 공백으로 나눠 추가, <code>.h</code>는 적지 않음)</p>
+<pre><code>idf_component_register(SRCS "main.c" "oled.c" INCLUDE_DIRS ".")</code></pre>
+<p class="sub">지금 OLED 프로젝트에는 <code>main.c</code>만 있습니다. <code>"oled.c"</code>는 파일을 추가했을 때의 예입니다.</p>
+<h3>코드를 고칠 때마다</h3>
+<div class="tw"><table>
+<tr><th>순서</th><th>누를 것</th><th>성공 표시</th></tr>
+<tr><td>1. 저장</td><td><code>Ctrl+S</code></td><td>탭의 ●가 사라짐</td></tr>
+<tr><td>2. 빌드</td><td>렌치</td><td><code>Build Successful</code></td></tr>
+<tr><td>3. 플래시</td><td>번개</td><td><code>Flash Done</code></td></tr>
+<tr><td>4. 모니터</td><td>모니터</td><td>프로그램의 로그가 나옴</td></tr>
+<tr><td>5. 종료</td><td><code>Ctrl+]</code></td><td>다시 플래시하기 전에 끕니다</td></tr>
+</table></div>
+<p>보드에는 마지막에 플래시한 프로그램 하나만 들어갑니다. OLED를 넣으면 GasSensor의 WiFi가 사라지는 이유입니다.</p>
+
+<h2 id="claude">4. Claude Code에 요청하기</h2>
+<p>요청에 적은 범위까지 진행합니다. <b>무엇을, 어디까지, 무엇은 하지 말지</b>를 적으면 원하는 만큼만 맡길 수 있습니다.</p>
+<h3>빌드까지 맡기기</h3>
+<pre><code>ESP32_setup.md를 읽고 OLED 폴더에 SSD1306 화면에 글자를 표시하는
+프로젝트를 만들어 주세요. 빌드까지 확인하고 플래시는 하지 마세요.</code></pre>
+<h3>VS Code 설정까지 맡기기</h3>
+<pre><code>추가로 Claude_ESP32.code-workspace에 이 폴더를 넣고,
+.vscode에 COM5, UART, c_cpp_properties.json도 설정해 주세요.</code></pre>
+<p>끝나면 <b>Reload Window</b>와 <b>Pick a Workspace Folder</b>만 직접 합니다.</p>
+<h3>보드 실행까지 맡기기</h3>
+<pre><code>보드를 COM5에 연결했고 모니터는 껐습니다.
+플래시한 뒤 로그를 20초 읽고 정상인지 알려 주세요.</code></pre>
+<h3>배우면서 하기</h3>
+<pre><code>직접 해 보고 싶으니 한 단계씩만 안내하고,
+제가 결과를 알려 주면 다음으로 넘어가 주세요.</code></pre>
+<h3>어느 쪽이 좋을까</h3>
+<ul>
+<li><b>직접:</b> 구조를 배우는 동안, 또는 숫자나 문구처럼 작은 수정을 할 때</li>
+<li><b>Claude Code:</b> 파일이 여러 개인 새 기능, 빌드 오류 원인 찾기, 코드 설명이 필요할 때</li>
+<li><b>함께:</b> Claude가 코드를 쓰고 빌드하면, 직접 플래시하고 결과를 확인해 알려 줍니다. GasSensor가 이 방식이었습니다.</li>
+</ul>
+
+<h2 id="files">5. 설정이 저장되는 곳</h2>
+<div class="tw"><table>
+<tr><th>파일</th><th>내용</th><th>직접 고쳐도 되나</th></tr>
+<tr><td><code>Claude_ESP32.code-workspace</code></td><td>함께 여는 프로젝트 목록</td><td>메뉴로 추가하면 자동으로 바뀜</td></tr>
+<tr><td><code>프로젝트/sdkconfig.defaults</code></td><td>처음에 적용할 보드 설정</td><td>예. <code>sdkconfig</code>가 없을 때 적용됨</td></tr>
+<tr><td><code>프로젝트/sdkconfig</code></td><td>실제로 쓰는 전체 설정</td><td>아니요. menuconfig(톱니바퀴)로 변경</td></tr>
+<tr><td><code>프로젝트/.vscode/settings.json</code></td><td>포트, 플래시 방식</td><td>상태 표시줄에서 바꾸면 자동 저장</td></tr>
+<tr><td><code>프로젝트/.vscode/c_cpp_properties.json</code></td><td>편집기가 헤더를 찾는 방법</td><td>메뉴로 생성</td></tr>
+<tr><td><code>프로젝트/build/</code></td><td>빌드 결과 (<code>oled.bin</code> 등)</td><td>아니요. 지워도 다시 빌드하면 생김</td></tr>
+</table></div>
+<p>포트와 칩은 프로젝트마다 저장되지만, <b>지금 선택한 프로젝트는 VS Code가 하나만 기억합니다.</b> 그 폴더가 없는 다른 창을 열면 선택이 풀리고 첫 번째 폴더인 <code>Claude_ESP32</code>로 돌아갈 수 있습니다. 새로고침한 뒤에는 폴더 아이콘부터 확인하세요.</p>
+
+<h2 id="fix">6. 문제 해결</h2>
+<p>이번에 실제로 겪은 일입니다.</p>
+<div class="tw"><table>
+<tr><th>증상</th><th>원인</th><th>해결</th></tr>
+<tr><td><code>espIdf.pickAWorkspaceFolder not found</code></td><td>창을 열 때 ESP-IDF 프로젝트가 없어 확장이 켜지지 않음</td><td>프로젝트 폴더를 추가한 뒤 <b>Reload Window</b></td></tr>
+<tr><td>새로고침 후 설정이 보이지 않음</td><td>다른 폴더가 선택되었을 수 있음</td><td><b>Pick a Workspace Folder</b>로 다시 선택</td></tr>
+<tr><td>포트가 <code>detect</code></td><td>포트를 지정하지 않았거나 상위 폴더가 선택됨</td><td>폴더를 확인한 뒤 <code>COM5</code> 선택</td></tr>
+<tr><td>새 프로젝트의 칩이 <code>esp32</code></td><td><code>sdkconfig</code>가 아직 없어 기본값이 표시됨</td><td><code>esp32s3</code> 선택</td></tr>
+<tr><td>폴더와 파일이 빨간색</td><td>선택 표시가 아니라 편집기가 찾은 문제의 표시</td><td>빌드가 성공했다면 <b>Add VS Code Configuration Folder</b></td></tr>
+<tr><td><code>CmakeLists.txt</code></td><td>대소문자 오류. Windows에서는 넘어갈 수 있지만 다른 환경에서는 실패</td><td><code>F2</code>로 <code>CMakeLists.txt</code>로 변경</td></tr>
+</table></div>
+<p>보드 사양과 핀은 <a href="ESP32_setup.md">ESP32_setup.md</a>, 가스 센서 설명은 <a href="GasSensor/guide.html">GasSensor/guide.html</a>에 있습니다.</p>
+<p class="sub">작성: 2026-12-26. ESP-IDF v6.1.1, VS Code ESP-IDF 확장 2.3.0 기준.</p>
+</main></body></html>
