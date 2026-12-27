@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>가스 센서</title>
+<style>
+:root{--bg:#f3f3f0;--card:#fcfcfb;--ink:#0b0b0b;--sub:#52514e;--line:#dddcd6;--blue:#2a78d6;--green:#0a7d0a;--red:#c62f2f}
+@media(prefers-color-scheme:dark){:root{--bg:#0d0d0d;--card:#1a1a19;--ink:#fff;--sub:#c3c2b7;--line:#383835;--blue:#3987e5;--green:#0ca30c;--red:#e25050}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:480px;margin:auto;padding:16px;display:grid;gap:12px}
+h1{font-size:18px;margin:0}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+#state{color:#fff;background:#6b6a66;border:0}
+#state[data-c=blue]{background:#2369bd}#state[data-c=green]{background:#0a7d0a}#state[data-c=red]{background:#c62f2f}
+#title{font-size:24px;font-weight:700;line-height:1.3}
+#ppm{font-size:56px;font-weight:700;line-height:1.1}
+.sub{color:var(--sub);font-size:14px}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+button{min-height:64px;border:0;border-radius:12px;background:var(--blue);color:#fff;font:700 17px system-ui,sans-serif}
+#mea{background:#0a7d0a}#mea.on{background:#52514e}
+button:disabled,#mea:disabled{background:var(--line);color:var(--sub)}
+#msg:empty{display:none}
+dl{display:grid;grid-template-columns:1fr auto;gap:8px 12px;margin:0}
+dt{color:var(--sub)}dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+svg{display:block;width:100%;touch-action:pan-y}
+svg text{font:12px system-ui,sans-serif;fill:var(--sub)}
+.stale #values{opacity:.35}
+</style>
+</head>
+<body>
+<main>
+<h1>MQ-2 가스 센서</h1>
+<section id="state" role="status"><div id="title">연결 중</div><div id="hint">ESP32에 연결하고 있습니다.</div></section>
+<div class="btns">
+<button id="cal" disabled>Calibration<br>보정</button>
+<button id="mea" disabled>Measurement<br>측정 시작</button>
+</div>
+<section id="msg" role="alert"></section>
+<div id="values" style="display:grid;gap:12px">
+<section>
+<div class="sub">가스 농도 (LPG 환산 추정)</div>
+<div><span id="ppm">--</span> ppm</div>
+<div class="sub" id="ppmnote"></div>
+</section>
+<section>
+<div class="sub">최근 60초 농도 (ppm)</div>
+<svg id="chart" viewBox="0 0 400 180" role="img" aria-label="최근 60초 가스 농도 그래프"></svg>
+<div class="sub" id="tip">그래프를 누르면 그 시점의 값이 보입니다.</div>
+</section>
+<section><dl>
+<dt>이번 측정 최고</dt><dd id="peak">--</dd>
+<dt>경보 기준 (켜짐 / 꺼짐)</dt><dd id="th">--</dd>
+<dt>저항비 Rs/R0</dt><dd id="ratio">--</dd>
+<dt>센서 저항 Rs</dt><dd id="rs">--</dd>
+<dt>기준 저항 R0</dt><dd id="r0">--</dd>
+<dt>센서 출력 AO</dt><dd id="ao">--</dd>
+<dt>GPIO 전압 / ADC</dt><dd id="adc">--</dd>
+</dl></section>
+</div>
+<p class="sub">학습용 장치입니다. 인증된 가스 경보기를 대신할 수 없습니다.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const STATES={
+ warmup:['blue','예열 중',s=>`${s.remain}초 남음. 센서 히터를 데우고 있습니다.`],
+ need_cal:['blue','보정 필요',()=>'깨끗한 공기에서 Calibration을 누르세요.'],
+ calibrating:['blue','보정 중',s=>`${s.remain}초 남음. 센서를 움직이지 마세요.`],
+ ready:['green','Ready',()=>'Measurement를 누르면 측정을 시작합니다. 지금은 경보가 작동하지 않습니다.'],
+ measuring:['green','측정 중: 정상',()=>'기준을 넘으면 경보가 켜집니다.'],
+ alarm:['red','⚠ 가스 경보',()=>'불꽃과 전기 스위치를 쓰지 말고 환기하세요.'],
+ fault:['red','센서 신호 없음',()=>'가스 경보가 아닙니다. 센서 전원과 배선을 확인하세요.']};
+const CAL={ok:'보정이 끝났습니다. 기준값을 저장했습니다.',
+ unstable:'보정 실패: 값이 흔들립니다. 몇 분 더 예열한 뒤 다시 하세요.',
+ too_high:'보정 실패: 센서 출력이 너무 높습니다. 환기한 뒤 다시 하세요.',
+ save_failed:'보정은 됐지만 저장하지 못했습니다. 전원을 끄면 다시 보정해야 합니다.'};
+const ohm=v=>v>=1000?(v/1000).toFixed(1)+' kΩ':v+' Ω';
+let st=null,hist=[],pick=null,failures=0,localMsg='',inFlight=false;
+
+function show(s){
+ const prev=st;st=s;
+ const run=s.state=='measuring'||s.state=='alarm';
+ const wasRun=prev&&(prev.state=='measuring'||prev.state=='alarm');
+ if(run&&!wasRun){hist=[];pick=null}
+ if(run&&(!wasRun||s.seq!=prev.seq))hist.push({t:Date.now(),v:s.ppm});
+ hist=hist.filter(p=>p.t>=(hist.at(-1).t-60000));
+ if(s.state=='alarm'&&(!prev||prev.state!='alarm')&&navigator.vibrate)navigator.vibrate([400,200,400]);
+ const [c,title,hint]=STATES[s.state];
+ $('state').dataset.c=c;$('title').textContent=title;$('hint').textContent=hint(s);
+ $('cal').disabled=!(s.state=='ready'||s.state=='need_cal');
+ $('mea').disabled=!(s.state=='ready'||run);
+ $('mea').className=run?'on':'';
+ $('mea').innerHTML='Measurement<br>'+(run?'측정 정지':'측정 시작');
+ $('msg').textContent=localMsg||CAL[s.cal]||'';
+ $('ppm').textContent=run?(s.ppm>=10000?'10000+':s.ppm):'--';
+ $('ppmnote').textContent=!run?'측정 중에만 표시됩니다.':s.ppm<200?'200 ppm 미만은 센서 측정 범위보다 낮아 참고만 하세요.':'';
+ $('peak').textContent=hist.length?s.peak+' ppm':'--';
+ $('th').textContent=s.on_ppm+' / '+s.off_ppm+' ppm';
+ $('ratio').textContent=s.r0?s.ratio.toFixed(2):'--';
+ $('rs').textContent=ohm(s.rs);$('r0').textContent=s.r0?ohm(s.r0):'보정 전';
+ $('ao').textContent=(s.ao_mv/1000).toFixed(2)+' V';
+ $('adc').textContent=(s.pin_mv/1000).toFixed(2)+' V / '+s.raw;
+ draw();
+}
+function draw(){
+ if(!st)return;
+ const L=44,R=392,T=18,B=152,max=Math.max(st.on_ppm*1.25,...hist.map(p=>p.v*1.1));
+ const end=hist.length?hist.at(-1).t:0,x=t=>R-(end-t)/60000*(R-L),y=v=>B-v/max*(B-T);
+ let h='';
+ for(const f of[0,.5,1]){const v=Math.round(max*f);
+  h+=`<line x1="${L}" x2="${R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">${v}</text>`}
+ h+=`<line x1="${L}" x2="${R}" y1="${y(st.on_ppm)}" y2="${y(st.on_ppm)}" stroke="var(--red)" stroke-width="1.5" stroke-dasharray="5 4"/><text x="${L+4}" y="${y(st.on_ppm)-5}">경보 기준 ${st.on_ppm}</text>`;
+ h+=`<text x="${L}" y="172">60초 전</text><text x="${R}" y="172" text-anchor="end">현재</text>`;
+ if(hist.length>1)h+=`<polyline fill="none" stroke="var(--blue)" stroke-width="2" stroke-linejoin="round" points="${hist.map(p=>x(p.t).toFixed(1)+','+y(p.v).toFixed(1)).join(' ')}"/>`;
+ const p=hist.find(q=>q.t===pick);
+ if(p){h+=`<line x1="${x(p.t)}" x2="${x(p.t)}" y1="${T}" y2="${B}" stroke="var(--sub)"/><circle cx="${x(p.t)}" cy="${y(p.v)}" r="5" fill="var(--blue)" stroke="var(--card)" stroke-width="2"/>`;
+  $('tip').textContent=`${Math.round((end-p.t)/1000)}초 전: ${p.v} ppm`}
+ else $('tip').textContent='그래프를 누르면 그 시점의 값이 보입니다.';
+ $('chart').innerHTML=h;
+}
+function pickAt(e){
+ if(!hist.length)return;
+ const b=$('chart').getBoundingClientRect(),px=(e.clientX-b.left)/b.width*400;
+ const t=hist.at(-1).t-(392-px)/348*60000;
+ pick=hist.reduce((a,p)=>Math.abs(p.t-t)<Math.abs(a.t-t)?p:a).t;draw();
+}
+$('chart').onpointerdown=pickAt;$('chart').onpointermove=pickAt;
+
+async function call(path,method){
+ const c=new AbortController(),timer=setTimeout(()=>c.abort(),2500);
+ try{const r=await fetch(path,{method,signal:c.signal});
+  if(r.status==409)return null;
+  if(!r.ok)throw Error(r.status);
+  return await r.json()}
+ finally{clearTimeout(timer)}
+}
+async function command(path){
+ if(inFlight)return;
+ inFlight=true;$('cal').disabled=$('mea').disabled=true;
+ try{const s=await call(path,'POST');localMsg=s?'':'지금 상태에서는 할 수 없습니다.';if(s)show(s)}
+ catch{localMsg='명령을 보내지 못했습니다. WiFi 연결을 확인하세요.';$('msg').textContent=localMsg}
+ finally{inFlight=false}
+}
+$('cal').onclick=()=>command('/api/calibrate');
+$('mea').onclick=()=>command(st&&(st.state=='measuring'||st.state=='alarm')?'/api/measure/stop':'/api/measure/start');
+
+async function poll(){
+ if(!inFlight){
+  try{const s=await call('/api/status','GET');
+   if(!inFlight){failures=0;document.body.classList.remove('stale');show(s)}}
+  catch{if(++failures>=2){document.body.classList.add('stale');
+   $('state').dataset.c='';$('title').textContent='연결 끊김';
+   $('hint').textContent='아래 수치는 마지막 값입니다. 휴대폰 WiFi가 ESP32에 연결됐는지 확인하세요.';
+   $('cal').disabled=$('mea').disabled=true}}
+ }
+ setTimeout(poll,500);
+}
+poll();
+</script>
+</body>
+</html>
